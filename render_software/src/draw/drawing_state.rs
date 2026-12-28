@@ -134,6 +134,9 @@ pub struct DrawingState {
 
     /// The transform that's applied to the next sprite to be drawn
     pub (super) sprite_transform: SpriteTransform,
+
+    /// The namespace that is currently active
+    pub (super) namespace: usize,
 }
 
 impl Default for DrawingState {
@@ -156,6 +159,7 @@ impl Default for DrawingState {
             clip_path:          DrawingClipRegion::None,
             blend_mode:         AlphaOperation::SourceOver,
             sprite_transform:   SpriteTransform::ScaleTransform { scale: (1.0, 1.0), translate: (0.0, 0.0) },
+            namespace:          canvas::NamespaceId::default().local_id(),
         }
     }
 }

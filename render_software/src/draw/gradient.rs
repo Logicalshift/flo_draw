@@ -59,14 +59,14 @@ where
         };
 
         // Store in this object
-        self.gradients.insert((self.current_namespace, gradient_id), new_gradient);
+        self.gradients.insert((self.current_state.namespace, gradient_id), new_gradient);
     }
 
     ///
     /// Adds a colour stop to a gradient that we're building
     ///
     pub (super) fn gradient_add_stop(&mut self, gradient_id: canvas::GradientId, pos: f32, color: canvas::Color) {
-        if let Some(gradient) = self.gradients.get_mut(&(self.current_namespace, gradient_id)) {
+        if let Some(gradient) = self.gradients.get_mut(&(self.current_state.namespace, gradient_id)) {
             let is_opaque = color.alpha_component() >= 1.0;
 
             // Clear the pixels if any are set so we regenerate the gradient
@@ -169,13 +169,13 @@ where
         let current_state       = &mut self.current_state;
         let program_data_cache  = &mut self.program_data_cache;
         let gradients           = &self.gradients;
-        let current_namespace   = self.current_namespace;
+        let current_namespace   = current_state.namespace;
 
         // Transform the coordinates to screen coordinates
         let (x1, y1) = current_state.transform.transform_point(x1, y1);
         let (x2, y2) = current_state.transform.transform_point(x2, y2);
 
-        if let Some(gradient) = gradients.get(&(self.current_namespace, gradient_id)) {
+        if let Some(gradient) = gradients.get(&(current_namespace, gradient_id)) {
             let fill_alpha = gradient.alpha;
 
             // Figure out the initial transform

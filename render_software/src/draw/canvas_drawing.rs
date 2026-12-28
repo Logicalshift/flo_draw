@@ -35,9 +35,6 @@ where
     /// The program data ID for the program used to render the background
     pub (super) background:         PixelProgramDataId,
 
-    /// The namespace for the current set of IDs
-    pub (super) current_namespace:  usize,
-
     /// The layer that we're currently writing to
     pub (super) current_layer:      LayerHandle,
 
@@ -107,7 +104,6 @@ where
             height_pixels:      1080.0,
             base_transform:     canvas::Transform2D::scale(1.0, -1.0),
             background:         background,
-            current_namespace:  canvas::NamespaceId::default().local_id(),
             current_layer:      LayerHandle(0),
             current_state:      DrawingState::default(),
             layers:             layers,
@@ -159,7 +155,7 @@ where
                 ShowFrame                                           => { /* For flow control outside of the renderer */ },
                 ResetFrame                                          => { /* For flow control outside of the renderer */ },
 
-                Namespace(namespace)                                => { self.current_namespace = namespace.local_id(); },
+                Namespace(namespace)                                => { self.current_state.namespace = namespace.local_id(); },
 
                 ClearCanvas(color)                                  => { self.clear_canvas(TPixel::from_color(color, self.gamma)); },
                 Layer(layer_id)                                     => { self.select_layer(layer_id); },
@@ -318,7 +314,6 @@ where
         self.current_state      = DrawingState::default();
         self.sprites            = HashMap::new();
         self.ordered_layers     = vec![LayerHandle(0)];
-        self.current_namespace  = canvas::NamespaceId::default().local_id();
         self.next_layer_handle  = LayerHandle(1);
         self.textures           = HashMap::new();
 
@@ -574,7 +569,7 @@ mod namespace_order_tests {
         ]);
 
         assert_eq!(
-            drawing.current_namespace,
+            drawing.current_state.namespace,
             outer_ns.local_id(),
             "PopState should restore the namespace that was active when PushState was called"
         );

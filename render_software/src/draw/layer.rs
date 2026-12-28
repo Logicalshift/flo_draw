@@ -148,8 +148,8 @@ where
     #[inline]
     pub (crate) fn ensure_layer(&mut self, layer_id: canvas::LayerId) {
         // Add layers until we get to the current layer ID
-        if !self.handle_for_layer.contains_key(&(self.current_namespace, layer_id)) {
-            self.create_new_layer(self.current_namespace, layer_id)
+        if !self.handle_for_layer.contains_key(&(self.current_state.namespace, layer_id)) {
+            self.create_new_layer(self.current_state.namespace, layer_id)
         }
     }
 
@@ -201,7 +201,7 @@ where
         if let Some(layer) = self.layer(self.current_layer) { layer.last_transform = transform; }
 
         // Pick this layer
-        self.current_layer = *self.handle_for_layer.get(&(self.current_namespace, layer_id)).unwrap();
+        self.current_layer = *self.handle_for_layer.get(&(self.current_state.namespace, layer_id)).unwrap();
 
         // Update the transform of the layer we're entering
         if let Some(layer) = self.layer(self.current_layer) { layer.last_transform = transform; }
@@ -283,7 +283,7 @@ where
             Lighten             => { todo!() },
         };
 
-        if let Some(layer) = self.layer_with_id(self.current_namespace, layer_id) {
+        if let Some(layer) = self.layer_with_id(self.current_state.namespace, layer_id) {
             layer.blend_mode = operation;
         }
     }
@@ -295,7 +295,7 @@ where
     pub (crate) fn layer_alpha(&mut self, layer_id: canvas::LayerId, alpha: f64) {
         self.ensure_layer(layer_id);
 
-        if let Some(layer) = self.layer_with_id(self.current_namespace, layer_id) {
+        if let Some(layer) = self.layer_with_id(self.current_state.namespace, layer_id) {
             layer.alpha = alpha;
         }
     }

@@ -233,7 +233,7 @@ where
 
         // Create a structure to represent the dynamic sprite, which is not currently rendered
         let new_sprite = DynamicSprite {
-            namespace_id:               self.current_namespace,
+            namespace_id:               self.current_state.namespace,
             sprite_id:                  sprite_id,
             sprite_bounds:              bounds,
             canvas_bounds:              size,
@@ -248,6 +248,6 @@ where
             pixels: TexturePixels::DynamicSprite(Arc::new(Mutex::new(new_sprite))),
             fill_alpha: 1.0,
         };
-        self.textures.insert((self.current_namespace, texture_id), texture);
+        self.textures.insert((self.current_state.namespace, texture_id), texture);
     }
 }

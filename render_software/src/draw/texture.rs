@@ -120,7 +120,7 @@ where
     ///
     #[inline]
     pub (crate) fn texture_free(&mut self, texture_id: canvas::TextureId) {
-        self.textures.remove(&(self.current_namespace, texture_id));
+        self.textures.remove(&(self.current_state.namespace, texture_id));
     }
 
     ///
@@ -135,7 +135,7 @@ where
         let texture = Texture { pixels: TexturePixels::Empty(width, height), fill_alpha: 1.0 };
 
         // Store it, replacing any existing texture with this ID
-        self.textures.insert((self.current_namespace, texture_id), texture);
+        self.textures.insert((self.current_state.namespace, texture_id), texture);
     }
 
     ///
@@ -143,7 +143,7 @@ where
     ///
     #[inline]
     pub (crate) fn texture_set_bytes(&mut self, texture_id: canvas::TextureId, canvas::TexturePosition(x, y): canvas::TexturePosition, canvas::TextureSize(width, height): canvas::TextureSize, bytes: Arc<Vec<u8>>) {
-        if let Some(texture) = self.textures.get_mut(&(self.current_namespace, texture_id)) {
+        if let Some(texture) = self.textures.get_mut(&(self.current_state.namespace, texture_id)) {
             // The texture exists: prepare to write to it
             let x           = x as usize;
             let y           = y as usize;
@@ -208,7 +208,7 @@ where
         //let (x2, y2) = current_state.transform.transform_point(x2, y2);
         let canvas_transform = current_state.transform.invert().unwrap_or_else(|| canvas::Transform2D::identity());
 
-        if let Some(texture) = textures.get_mut(&(self.current_namespace, texture_id)) {
+        if let Some(texture) = textures.get_mut(&(current_state.namespace, texture_id)) {
             // Texture exists
             texture.make_mip_map(self.gamma);
             let fill_alpha = texture.fill_alpha;
@@ -293,7 +293,7 @@ where
     /// Creates a texture by rendering a region from the specified sprite bounds
     ///
     pub (crate) fn texture_set_from_sprite(&mut self, texture_id: canvas::TextureId, sprite_id: canvas::SpriteId, canvas::SpriteBounds(origin, size): canvas::SpriteBounds) {
-        let current_namespace   = self.current_namespace;
+        let current_namespace   = self.current_state.namespace;
         let textures            = &mut self.textures;
         let sprites             = &self.sprites;
         let layers              = &mut self.layers;
@@ -379,7 +379,7 @@ where
     /// Creates a copy of a texture in another texture
     ///
     pub fn texture_copy(&mut self, source_texture: canvas::TextureId, target_texture: canvas::TextureId) {
-        let current_namespace   = self.current_namespace;
+        let current_namespace   = self.current_state.namespace;
         let textures            = &mut self.textures;
         let source_texture      = textures.get_mut(&(current_namespace, source_texture));
 
@@ -397,7 +397,7 @@ where
     /// Sets the transparency to use with a texture when rendering it
     ///
     pub fn texture_fill_transparency(&mut self, texture: canvas::TextureId, alpha: f64) {
-        if let Some(texture) = self.textures.get_mut(&(self.current_namespace, texture)) {
+        if let Some(texture) = self.textures.get_mut(&(self.current_state.namespace, texture)) {
             texture.fill_alpha = alpha;
         }
     }
@@ -433,7 +433,7 @@ where
     ///
     pub fn texture_mask_filter(&mut self, mask_texture_id: canvas::TextureId, target_texture_id: canvas::TextureId) -> MaskFilter<TPixel, N> {
         // Fetch the size of the target texture
-        let (texture_width, texture_height) = if let Some(texture) = self.textures.get(&(self.current_namespace, target_texture_id)) {
+        let (texture_width, texture_height) = if let Some(texture) = self.textures.get(&(self.current_state.namespace, target_texture_id)) {
             match &texture.pixels {
                 TexturePixels::Empty(w, h)                      => (*w, *h),
                 TexturePixels::Rgba(rgba)                       => (rgba.width(), rgba.height()),
@@ -453,7 +453,7 @@ where
 
         // Read the mask texture (we use a 1x1 empty texture if the texture is missing)
         let mask_texture = loop {
-            let texture = self.textures.get(&(self.current_namespace, mask_texture_id));
+            let texture = self.textures.get(&(self.current_state.namespace, mask_texture_id));
             let texture = if let Some(texture) = texture { texture } else { break Arc::new(U16LinearTexture::from_pixels(1, 1, vec![0, 0, 0, 0])); };
 
             match &texture.pixels {
@@ -463,7 +463,7 @@ where
 
                 TexturePixels::Rgba(_) | TexturePixels::Linear(_) => {
                     // Convert to a mip-map so we can read as a U16 texture
-                    self.textures.get_mut(&(self.current_namespace, mask_texture_id))
+                    self.textures.get_mut(&(self.current_state.namespace, mask_texture_id))
                         .unwrap().make_mip_map(self.gamma);                    
                 }
 
@@ -491,7 +491,7 @@ where
     ///
     pub fn texture_displacement_filter(&mut self, displacement_texture_id: canvas::TextureId, target_texture_id: canvas::TextureId, x_offset: f64, y_offset: f64) -> DisplacementMapFilter<TPixel, N> {
         // Fetch the size of the target texture
-        let (texture_width, texture_height) = if let Some(texture) = self.textures.get(&(self.current_namespace, target_texture_id)) {
+        let (texture_width, texture_height) = if let Some(texture) = self.textures.get(&(self.current_state.namespace, target_texture_id)) {
             match &texture.pixels {
                 TexturePixels::Empty(w, h)                      => (*w, *h),
                 TexturePixels::Rgba(rgba)                       => (rgba.width(), rgba.height()),
@@ -511,7 +511,7 @@ where
 
         // Read the displacement map texture (we use a 1x1 empty texture if the texture is missing)
         let displacement_texture = loop {
-            let texture = self.textures.get(&(self.current_namespace, displacement_texture_id));
+            let texture = self.textures.get(&(self.current_state.namespace, displacement_texture_id));
             let texture = if let Some(texture) = texture { texture } else { break Arc::new(U16LinearTexture::from_pixels(1, 1, vec![0, 0, 0, 0])); };
 
             match &texture.pixels {
@@ -521,7 +521,7 @@ where
 
                 TexturePixels::Rgba(_) | TexturePixels::Linear(_) => {
                     // Convert to a mip-map so we can read as a U16 texture
-                    self.textures.get_mut(&(self.current_namespace, displacement_texture_id))
+                    self.textures.get_mut(&(self.current_state.namespace, displacement_texture_id))
                         .unwrap().make_mip_map(self.gamma);                    
                 }
 
@@ -553,7 +553,7 @@ where
         // we're writing to the same buffer that we're reading from)
 
         // Load the texture
-        let texture = self.textures.get_mut(&(self.current_namespace, texture_id));
+        let texture = self.textures.get_mut(&(self.current_state.namespace, texture_id));
 
         // Replace the texture with a filtered version
         if let Some(texture) = texture {

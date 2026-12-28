@@ -41,7 +41,7 @@ where
     #[inline]
     pub (crate) fn sprite(&mut self, sprite_id: canvas::SpriteId) {
         let transform       = self.current_state.transform;
-        let namespace_id    = self.current_namespace;
+        let namespace_id    = self.current_state.namespace;
 
         // Update the transform of the layer we're leaving
         if let Some(layer) = self.layer(self.current_layer) { layer.last_transform = transform; }
@@ -61,7 +61,7 @@ where
             self.layers.insert(new_layer_handle.0, new_layer);
 
             // Store as a sprite
-            self.sprites.insert((self.current_namespace, sprite_id), new_layer_handle);
+            self.sprites.insert((self.current_state.namespace, sprite_id), new_layer_handle);
 
             // Use the layer we just created
             self.current_layer = new_layer_handle;
@@ -75,7 +75,7 @@ where
     /// Moves the content of the specified sprite to the current layer
     ///
     pub (crate) fn sprite_move_from(&mut self, sprite_id: canvas::SpriteId) {
-        let namespace_id = self.current_namespace;
+        let namespace_id = self.current_state.namespace;
 
         // Clear the current layer to release any resources it's using
         self.clear_layer(self.current_layer);
@@ -204,7 +204,7 @@ where
 
         // Read the mask texture (we use a 1x1 empty texture if the texture is missing)
         let mask_texture = loop {
-            let texture = self.textures.get(&(self.current_namespace, mask_texture_id));
+            let texture = self.textures.get(&(self.current_state.namespace, mask_texture_id));
             let texture = if let Some(texture) = texture { texture } else { break Arc::new(U16LinearTexture::from_pixels(1, 1, vec![0, 0, 0, 0])); };
 
             match &texture.pixels {
@@ -214,7 +214,7 @@ where
 
                 TexturePixels::Rgba(_) | TexturePixels::Linear(_) => {
                     // Convert to a mip-map so we can read as a U16 texture
-                    self.textures.get_mut(&(self.current_namespace, mask_texture_id))
+                    self.textures.get_mut(&(self.current_state.namespace, mask_texture_id))
                         .unwrap().make_mip_map(self.gamma);                    
                 }
 
@@ -246,7 +246,7 @@ where
 
         // Read the displacement map texture (we use a 1x1 empty texture if the texture is missing)
         let displacement_texture = loop {
-            let texture = self.textures.get(&(self.current_namespace, displacement_texture_id));
+            let texture = self.textures.get(&(self.current_state.namespace, displacement_texture_id));
             let texture = if let Some(texture) = texture { texture } else { break Arc::new(U16LinearTexture::from_pixels(1, 1, vec![0, 0, 0, 0])); };
 
             match &texture.pixels {
@@ -256,7 +256,7 @@ where
 
                 TexturePixels::Rgba(_) | TexturePixels::Linear(_) => {
                     // Convert to a mip-map so we can read as a U16 texture
-                    self.textures.get_mut(&(self.current_namespace, displacement_texture_id))
+                    self.textures.get_mut(&(self.current_state.namespace, displacement_texture_id))
                         .unwrap().make_mip_map(self.gamma);                    
                 }
 
@@ -294,7 +294,7 @@ where
             const VERY_CLOSE: f32 = 1e-12;
 
             // Get the layer handle for this sprite
-            if let Some(sprite_layer_handle) = self.sprites.get(&(self.current_namespace, sprite_id)) {
+            if let Some(sprite_layer_handle) = self.sprites.get(&(self.current_state.namespace, sprite_id)) {
                 // Prepare the sprite layer for rendering
                 let sprite_layer = self.prepare_sprite_layer(*sprite_layer_handle);
 
@@ -420,7 +420,7 @@ where
         const VERY_CLOSE: f32 = 1e-12;
 
         // Get the layer handle for this sprite
-        if let Some(sprite_layer_handle) = self.sprites.get(&(self.current_namespace, sprite_id)) {
+        if let Some(sprite_layer_handle) = self.sprites.get(&(self.current_state.namespace, sprite_id)) {
             // Prepare the sprite layer for rendering
             let sprite_layer = self.prepare_sprite_layer(*sprite_layer_handle);
 
