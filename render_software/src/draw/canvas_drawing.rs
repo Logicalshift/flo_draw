@@ -551,6 +551,36 @@ mod namespace_order_tests {
     }
 
     #[test]
+    fn pop_state_restores_active_namespace() {
+        // PushState/PopState should save and restore the *whole* drawing state, including
+        // which namespace is currently active, so the namespace selected inside the pushed
+        // block does not leak out past the matching PopState.
+        let outer_ns = canvas::NamespaceId::new();
+        let inner_ns = canvas::NamespaceId::new();
+
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::ClearCanvas(canvas::Color::Rgba(0.8, 0.8, 0.8, 1.0)),
+
+            // Select the namespace that should still be active once we pop the state
+            canvas::Draw::Namespace(outer_ns),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+
+            canvas::Draw::PushState,
+            canvas::Draw::Namespace(inner_ns),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::PopState,
+        ]);
+
+        assert_eq!(
+            drawing.current_namespace,
+            outer_ns.local_id(),
+            "PopState should restore the namespace that was active when PushState was called"
+        );
+    }
+
+    #[test]
     fn clear_layer_does_not_reorder_namespaces() {
         // ClearLayer clears the contents of a layer but must not move it within ordered_layers
         let (mut drawing, canvas_ns, physics_ns, _dock_ns, _dialog_ns) = make_five_namespace_drawing();
