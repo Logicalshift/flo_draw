@@ -102,9 +102,15 @@ mod canvas_font_face {
     use ttf_parser;
     use itertools::{Itertools};
 
+    use allsorts::tag;
+    use allsorts::font::{MatchingPresentation};
+    use allsorts::gpos;
+    use allsorts::gsub;
+
     use ouroboros::self_referencing;
 
     use std::pin::*;
+    use std::sync::{Mutex};
 
     ///
     /// Representation of a font face
@@ -117,8 +123,32 @@ mod canvas_font_face {
         /// Data for this font face
         data: Arc<Pin<Box<[u8]>>>,
 
+        /// Index of this font face within the data
+        font_index: u32,
+
         /// The font face for the data
         #[borrows(data)] #[covariant] ttf_font: ttf_parser::Face<'this>,
+
+        /// The shaper for this font, created on first use and shared by every layout that uses this font face
+        shaper: Mutex<Option<CachedShaper>>,
+    }
+
+    ///
+    /// A shaper that owns its font data, so that it can be stored and re-used between layouts
+    ///
+    /// allsorts caches the parsed layout tables (GSUB/GPOS) and glyph lookups in the `Font` type,
+    /// so re-using an instance avoids re-parsing the font every time text is laid out.
+    ///
+    #[self_referencing]
+    struct CachedShaper {
+        /// The data containing this font
+        data: Arc<Pin<Box<[u8]>>>,
+
+        /// The font face (owned by this structure rather than borrowed from `CanvasFontFace`)
+        #[borrows(data)] #[covariant] ttf_face: ttf_parser::Face<'this>,
+
+        /// The allsorts shaper, which caches the layout tables
+        #[borrows(ttf_face)] #[not_covariant] shaper: allsorts::Font<CanvasTableProvider<'this>>,
     }
 
     impl CanvasFontFace {
@@ -146,7 +176,9 @@ mod canvas_font_face {
             // Load into the TTF parser with scary self-referential data
             let font_face = CanvasFontFaceBuilder {
                 data:               data,
+                font_index:         font_index,
                 ttf_font_builder:   |data: &Arc<Pin<Box<[u8]>>>| { ttf_parser::Face::parse(&**data, font_index as _).unwrap() },
+                shaper:             Mutex::new(None),
             }.build();
 
             // Generate the font face
@@ -311,12 +343,47 @@ mod canvas_font_face {
         ///
         /// Creates a TTF font face for this font
         ///
+        /// Note that this creates a new shaper every time it is called: use `shape_text` instead
+        /// when laying out text so that the shaper can be re-used.
+        ///
         pub fn allsorts_font<'a>(&'a self) -> allsorts::Font<CanvasTableProvider<'a>> {
             let face            = self.ttf_font();
             let table_provider  = CanvasTableProvider(face);
 
             allsorts::Font::new(table_provider)
                 .expect("unable to load font tables")
+        }
+
+        ///
+        /// Shapes some text using this font, re-using the cached shaper for this font face
+        ///
+        /// The shaper is created on the first call and then kept alive for as long as this font face
+        /// is alive. Because allsorts caches the parsed layout tables and glyph lookups in the shaper,
+        /// this is much faster than creating a new one for every call (which is what
+        /// `allsorts_font` does).
+        ///
+        pub fn shape_text(&self, text: &str) -> Vec<gpos::Info> {
+            // Fetch the shaper, creating it if this is the first time this font has been used for layout
+            let mut shaper_cache    = self.borrow_shaper().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let font_index          = *self.borrow_font_index();
+
+            let cached_shaper       = shaper_cache.get_or_insert_with(|| {
+                let data = Arc::clone(self.borrow_data());
+
+                CachedShaperBuilder {
+                    data,
+                    ttf_face_builder:   move |data: &Arc<Pin<Box<[u8]>>>| ttf_parser::Face::parse(&**data, font_index as _).expect("unable to parse font"),
+                    shaper_builder:     |ttf_face| allsorts::Font::new(CanvasTableProvider(ttf_face)).expect("unable to load font tables"),
+                }.build()
+            });
+
+            // Perform the layout with the cached shaper
+            cached_shaper.with_shaper_mut(|shaper| {
+                let glyphs  = shaper.map_glyphs(text, tag::LATN, MatchingPresentation::NotRequired);
+                let shape   = shaper.shape(glyphs, tag::LATN, Some(tag::DFLT), &gsub::Features::Mask(gsub::FeatureMask::default()), None, true);
+
+                shape.ok().unwrap_or_else(|| vec![])
+            })
         }
     }
 }

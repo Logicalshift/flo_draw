@@ -8,10 +8,7 @@ use crate::system_fonts::*;
 
 use flo_curves::geo::*;
 
-use allsorts::tag;
-use allsorts::font::{MatchingPresentation};
 use allsorts::gpos;
-use allsorts::gsub;
 
 use std::mem;
 use std::sync::*;
@@ -337,12 +334,9 @@ impl CanvasFontLineLayout {
         // Take the pending characters to be processed
         let pending         = mem::take(&mut self.pending);
 
-        // Shape the pending text
+        // Shape the pending text (the shaper is cached and re-used by the font face)
         let ttf_font        = self.font.ttf_font();
-        let mut shaper      = self.font.allsorts_font();
-        let glyphs          = shaper.map_glyphs(&pending, tag::LATN, MatchingPresentation::NotRequired);
-        let shape           = shaper.shape(glyphs, tag::LATN, Some(tag::DFLT), &gsub::Features::Mask(gsub::FeatureMask::default()), None, true).ok()
-            .unwrap_or_else(|| vec![]);
+        let shape           = self.font.shape_text(&pending);
 
         // The scale factor is used to convert between font units and screen units
         let scale_factor    = self.em_size / self.units_per_em;
