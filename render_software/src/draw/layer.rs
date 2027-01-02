@@ -232,8 +232,8 @@ where
         // Advance the next layer handle
         self.next_layer_handle.0 += 1;
 
-        // The new layer has to appear after whichever layer is 'before' it (has a lower layer ID and the same namespace)
-        // If there's no other layers in the namespace, then the layer is ordered last
+        // The new layer has to appear after whichever layer is 'before' it
+        // If there's no layer before it, then it becomes the new first layer
         let previous_layer_handle = self.layer_before(namespace, layer_id);
 
         // Add to the handle map
@@ -251,14 +251,8 @@ where
                 self.ordered_layers.push(new_layer_handle);
             }
         } else {
-            // If there's no previous layer handle, then create a new namespace
-            if layer_id != canvas::LayerId(0) {
-                // Ensure that layer 0 is created for this layer so that other layers order properly
-                self.create_new_layer(namespace, canvas::LayerId(0));
-            }
-
-            // This layer goes last (as at most layer 0 exists for the new namespace now)
-            self.ordered_layers.push(new_layer_handle)
+            // 'None' means that this layer should be the new first layer
+            self.ordered_layers.insert(0, new_layer_handle);
         }
     }
 
