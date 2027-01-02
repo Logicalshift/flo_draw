@@ -200,10 +200,14 @@ impl<'surface> WgpuRenderer<'surface> {
         self.target_surface_texture = None;
 
         if let Some(target_surface) = &self.target_surface {
-            // Fetch the format
+            // Fetch a format that the device can use, preferring non-sRGB formats
             let possible_formats    = target_surface.get_capabilities(&*self.adapter).formats;
-            let actual_format       = possible_formats.iter().filter(|format| !format.is_srgb()).next().copied();
-            let actual_format       = actual_format.unwrap_or(possible_formats[0]);
+            let device_features     = self.device.features();
+            let actual_format       = possible_formats.iter().copied()
+                .find(|format| !format.is_srgb() && device_features.contains(format.required_features()))
+                .or_else(|| possible_formats.iter().copied()
+                    .find(|format| device_features.contains(format.required_features())))
+                .expect("Surface has no formats supported by the device");
 
             let surface_config      = wgpu::SurfaceConfiguration {
                 usage:                          wgpu::TextureUsages::RENDER_ATTACHMENT,
