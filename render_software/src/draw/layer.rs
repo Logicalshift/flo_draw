@@ -144,12 +144,25 @@ where
     ///
     fn layer_before(&self, namespace: usize, layer_id: canvas::LayerId) -> Option<LayerHandle> {
         // Find the closest existing layer ID
-        let mut previous_layer_handle   = None;
-        let mut closest_layer_id        = 0;
-        for ((test_namespace, test_layer_id), layer_handle) in self.handle_for_layer.iter() {
-            if *test_namespace == namespace && test_layer_id.0 <= layer_id.0 && test_layer_id.0 >= closest_layer_id {
-                previous_layer_handle   = Some(*layer_handle);
-                closest_layer_id        = test_layer_id.0;
+        let mut previous_layer_handle       = None;
+        let mut closest_previous_layer_id   = 0;
+        let mut next_layer_handle           = None;
+        let mut closest_next_layer_id       = u64::MAX;
+
+        for layer_handle in self.ordered_layers.iter() {
+            let Some(layer)         = self.layers.get(layer_handle.0) else { continue; };
+            let Some(test_layer_id) = layer.id else { continue; };
+
+            let test_namespace  = layer.namespace;
+
+            if test_namespace == namespace && test_layer_id.0 <= layer_id.0 && test_layer_id.0 >= closest_previous_layer_id {
+                previous_layer_handle       = Some(*layer_handle);
+                closest_previous_layer_id   = test_layer_id.0;
+            }
+
+            if test_namespace == namespace && test_layer_id.0 > layer_id.0 && test_layer_id.0 < closest_next_layer_id {
+                next_layer_handle       = Some(*layer_handle);
+                closest_next_layer_id   = test_layer_id.0;
             }
         }
 
@@ -171,6 +184,23 @@ where
 
             // No following layer: return the existing layer
             Some(previous_layer_handle)
+        } else if let Some(next_layer_handle) = next_layer_handle {
+            // There's a layer to insert before
+            let next_pos = self.ordered_layers.iter().position(|handle| handle == &next_layer_handle);
+
+            if let Some(next_pos) = next_pos {
+                if next_pos > 0 {
+                    // Return whatever layer is before the next layer
+                    Some(self.ordered_layers[next_pos-1])
+                } else {
+                    // ... but no layer before it, so insert as the first layer
+                    None
+                }
+            } else {
+                // (Layer vanished somehow)
+                debug_assert!(false, "Next layer was found and then vanished");
+                None
+            }
         } else {
             // Couldn't find any layer before this one
             if layer_id == canvas::LayerId(0) && namespace == canvas::NamespaceId::default().local_id() {
