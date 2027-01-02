@@ -163,7 +163,7 @@ where
                 LayerAlpha(layer_id, alpha)                         => { self.layer_alpha(layer_id, alpha as f64); },
                 ClearLayer                                          => { self.clear_layer(self.current_layer); },
                 ClearAllLayers                                      => { self.clear_all_layers(); },
-                SwapLayers(layer_1, layer_2)                        => { self.swap_layers(layer_1, layer_2); },
+                SwapLayers(layer_1, layer_2)                        => { self.swap_layers(self.current_state.namespace, layer_1, self.current_state.namespace, layer_2); },
                 PlaceLayerBefore(namespace_id, layer_id)            => { self.place_layer_before(namespace_id, layer_id); }
                 SetLayerTransform(layer_transform)                  => { self.set_layer_transform(layer_transform); }
 

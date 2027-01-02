@@ -450,13 +450,19 @@ where
     /// Swaps two layers over
     ///
     #[inline]
-    pub (crate) fn swap_layers(&mut self, layer_1: canvas::LayerId, layer_2: canvas::LayerId) {
+    pub (crate) fn swap_layers(&mut self, namespace_1: usize, layer_1: canvas::LayerId, namespace_2: usize, layer_2: canvas::LayerId) {
         // Layers must exist
         self.ensure_layer(layer_1);
         self.ensure_layer(layer_2);
 
         // Swap the two indexes in the ordered layer list
-        self.ordered_layers.swap(layer_1.0 as usize, layer_2.0 as usize);
+        let Some(layer_handle_1) = self.handle_for_layer.get(&(namespace_1, layer_1)) else { return; };
+        let Some(layer_handle_2) = self.handle_for_layer.get(&(namespace_2, layer_2)) else { return; };
+
+        let Some(order_idx_1) = self.ordered_layers.iter().position(|handle| handle == layer_handle_1) else { return; };
+        let Some(order_idx_2) = self.ordered_layers.iter().position(|handle| handle == layer_handle_2) else { return; };
+
+        self.ordered_layers.swap(order_idx_1, order_idx_2);
     }
 
     ///
