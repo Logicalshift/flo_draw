@@ -115,6 +115,15 @@ pub struct WgpuRenderer<'surface> {
     wgpu_profiler: GpuProfiler,
 }
 
+impl<'surface> Drop for WgpuRenderer<'surface> {
+    fn drop(&mut self) {
+        // Surface textures keep swapchain semaphores alive, so release the
+        // acquired texture before the surface is dropped and unconfigured.
+        // This also needs to happen when unwinding after a rendering panic.
+        drop(self.target_surface_texture.take());
+    }
+}
+
 impl<'surface> WgpuRenderer<'surface> {
     ///
     /// Creates a new WGPU renderer
