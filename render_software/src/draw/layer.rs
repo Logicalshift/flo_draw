@@ -206,9 +206,12 @@ where
             if layer_id == canvas::LayerId(0) && namespace == canvas::NamespaceId::default().local_id() {
                 // Layer 0 always goes at the start
                 None
-            } else {
+            } else if self.ordered_layers.contains(&self.current_layer) {
                 // Namespace not encountered before: layer goes after the current layer
                 Some(self.current_layer)
+            } else {
+                // Creating a new layer in a new namespace from a sprite: just add at the end as there's no 'current' layer
+                self.ordered_layers.last().copied()
             }
         }
     }
