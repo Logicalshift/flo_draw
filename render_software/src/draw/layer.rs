@@ -226,9 +226,8 @@ where
         }
 
         // Create a layer and a handle
-        let mut new_layer       = Layer::new(namespace, layer_id);
+        let new_layer           = Layer::new(namespace, layer_id);
         let new_layer_handle    = self.next_layer_handle;
-        new_layer.namespace     = namespace;
 
         self.layers.insert(new_layer_handle.0, new_layer);
 
