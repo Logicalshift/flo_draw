@@ -424,53 +424,105 @@ impl RenderCore {
     }
 
     ///
-    /// Finds the layer handle that should precede a new layer with the specified ID
+    /// Returns the handles in the order in which the layers will be rendered
     ///
-    pub fn previous_layer_handle(&self, namespace_id: usize, layer_id: canvas::LayerId) -> LayerHandle {
-        let mut found_layer         = None;
-        let mut closest_layer_id    = 0;
+    fn ordered_layer_handles(&self) -> Vec<LayerHandle> {
+        let mut ordered_layers   = vec![];
+        let mut layer_handle     = Some(self.first_layer);
 
-        for ((existing_namespace, existing_layer), layer_handle) in self.layers.iter() {
-            // Looking for the highest layer ID in the same namespace that's less than this one
-            if *existing_namespace == namespace_id {
-                if existing_layer.0 < layer_id.0 && closest_layer_id < existing_layer.0 {
-                    found_layer         = Some(*layer_handle);
-                    closest_layer_id    = existing_layer.0;
-                }
-            }
+        while let Some(handle) = layer_handle {
+            ordered_layers.push(handle);
+            layer_handle = self.layer_definitions[handle.0 as usize].following_layer;
         }
 
-        if let Some(found_layer) = found_layer {
-            found_layer
-        } else {
-            // If no layer is found, then there are no layers in this namespace. New namespaces are always added to the end of the layer list
-            self.last_layer()
-        }
+        ordered_layers
     }
 
     ///
-    /// Finds the topmost layer
+    /// Returns the layer that should appear before a new layer, or None if it should be the new first layer
     ///
-    pub fn last_layer(&self) -> LayerHandle {
-        // Start at the lowest layer (assume that it exists, which it always should when we get here)
-        let mut layer_handle = self.first_layer;
+    /// Layers in a namespace are ordered by their IDs. A new namespace is attached after the current layer,
+    /// and adding a layer to an existing namespace keeps it together with the other layers in that namespace
+    /// even when layers from other namespaces are between them.
+    ///
+    fn layer_before(&self, namespace_id: usize, layer_id: canvas::LayerId, current_layer: LayerHandle, ordered_layers: &[LayerHandle]) -> Option<LayerHandle> {
+        let layer_ids = self.layers.iter()
+            .map(|((namespace, layer_id), handle)| (*handle, (*namespace, *layer_id)))
+            .collect::<HashMap<_, _>>();
 
-        // Follow the linked-list of layers until we reach the top
-        while let Some(following_layer) = self.layer_definitions[layer_handle.0 as usize].following_layer {
-            layer_handle = following_layer;
+        // Find the closest existing layer IDs in this namespace
+        let mut previous_layer_handle       = None;
+        let mut closest_previous_layer_id   = 0;
+        let mut next_layer_handle           = None;
+        let mut closest_next_layer_id       = u64::MAX;
+
+        for layer_handle in ordered_layers.iter() {
+            let Some((test_namespace, test_layer_id)) = layer_ids.get(layer_handle) else { continue; };
+
+            if *test_namespace == namespace_id && test_layer_id.0 <= layer_id.0 && test_layer_id.0 >= closest_previous_layer_id {
+                previous_layer_handle       = Some(*layer_handle);
+                closest_previous_layer_id   = test_layer_id.0;
+            }
+
+            if *test_namespace == namespace_id && test_layer_id.0 > layer_id.0 && test_layer_id.0 <= closest_next_layer_id {
+                next_layer_handle       = Some(*layer_handle);
+                closest_next_layer_id   = test_layer_id.0;
+            }
         }
 
-        // Final handle we got is the answer here
-        layer_handle
+        if let Some(previous_layer_handle) = previous_layer_handle {
+            // Skip over layers in other namespaces to find the next layer in this namespace. The new layer
+            // goes immediately before that layer, rather than immediately after the previous one.
+            let Some(layer_idx) = ordered_layers.iter().position(|handle| handle == &previous_layer_handle) else { return Some(previous_layer_handle); };
+
+            for next_idx in (layer_idx+1)..ordered_layers.len() {
+                let next_handle = ordered_layers[next_idx];
+                if layer_ids.get(&next_handle).map(|(namespace, _)| *namespace) == Some(namespace_id) {
+                    return Some(ordered_layers[next_idx-1]);
+                }
+            }
+
+            // No following layer in this namespace: place the new layer after the previous one
+            Some(previous_layer_handle)
+        } else if let Some(next_layer_handle) = next_layer_handle {
+            // There's no lower layer in this namespace, so use the layer before the next higher one as the anchor
+            let next_pos = ordered_layers.iter().position(|handle| handle == &next_layer_handle);
+
+            if let Some(next_pos) = next_pos {
+                if next_pos > 0 {
+                    Some(ordered_layers[next_pos-1])
+                } else {
+                    None
+                }
+            } else {
+                debug_assert!(false, "Next layer was found and then vanished");
+                None
+            }
+        } else if layer_id == canvas::LayerId(0) && namespace_id == canvas::NamespaceId::default().local_id() {
+            // Layer 0 in the default namespace is always the bottom-most layer
+            None
+        } else if ordered_layers.contains(&current_layer) {
+            // A layer in a new namespace attaches to the currently selected layer
+            Some(current_layer)
+        } else {
+            // A sprite is not in the ordered layer list, so a new namespace created from one attaches to the end
+            ordered_layers.last().copied()
+        }
     }
 
     ///
     /// Retrieves the handle for a layer with the specified namespace/layer ID (creating it if necessary)
     ///
-    pub fn handle_for_layer(&mut self, namespace_id: usize, layer_id: canvas::LayerId) -> LayerHandle {
+    /// current_layer is required here to create the layer in the case that the namespace has changed
+    ///
+    pub fn handle_for_layer(&mut self, namespace_id: usize, layer_id: canvas::LayerId, current_layer: LayerHandle) -> LayerHandle {
         if let Some(layer_handle) = self.layers.get(&(namespace_id, layer_id)) {
             *layer_handle
         } else {
+            // Work out where the new layer goes before allocating its handle
+            let ordered_layers   = self.ordered_layer_handles();
+            let previous_layer   = self.layer_before(namespace_id, layer_id, current_layer, &ordered_layers);
+
             // Create a new layer
             let new_layer = CanvasRenderer::create_default_layer();
             let new_layer = self.allocate_layer_handle(new_layer);
@@ -479,13 +531,39 @@ impl RenderCore {
             self.layers.insert((namespace_id, layer_id), new_layer);
 
             // Insert in the proper place in the layer ordering
-            let previous_layer = self.previous_layer_handle(namespace_id, layer_id);
-
-            self.layer_definitions[new_layer.0 as usize].following_layer        = self.layer_definitions[previous_layer.0 as usize].following_layer;
-            self.layer_definitions[previous_layer.0 as usize].following_layer   = Some(new_layer);
+            if let Some(previous_layer) = previous_layer {
+                self.layer_definitions[new_layer.0 as usize].following_layer        = self.layer_definitions[previous_layer.0 as usize].following_layer;
+                self.layer_definitions[previous_layer.0 as usize].following_layer   = Some(new_layer);
+            } else {
+                self.layer_definitions[new_layer.0 as usize].following_layer        = ordered_layers.first().copied();
+                self.first_layer                                                    = new_layer;
+            }
 
             // Handle is the layer we just generated
             new_layer
+        }
+    }
+
+    ///
+    /// Swaps the positions of two layers without exchanging their contents
+    ///
+    pub fn swap_layer_handles(&mut self, layer_handle_1: LayerHandle, layer_handle_2: LayerHandle) {
+        if layer_handle_1 == layer_handle_2 {
+            return;
+        }
+
+        let mut ordered_layers = self.ordered_layer_handles();
+        let Some(order_idx_1) = ordered_layers.iter().position(|handle| handle == &layer_handle_1) else { return; };
+        let Some(order_idx_2) = ordered_layers.iter().position(|handle| handle == &layer_handle_2) else { return; };
+
+        ordered_layers.swap(order_idx_1, order_idx_2);
+
+        // Reconnect the linked list in its new order
+        self.first_layer = ordered_layers[0];
+        for idx in 0..ordered_layers.len() {
+            let layer_handle    = ordered_layers[idx];
+            let following_layer = ordered_layers.get(idx+1).copied();
+            self.layer_definitions[layer_handle.0 as usize].following_layer = following_layer;
         }
     }
 

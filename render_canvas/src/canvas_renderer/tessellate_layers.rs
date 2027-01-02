@@ -4,7 +4,6 @@ use super::tessellate_build_path::*;
 use crate::fill_state::*;
 use crate::layer_state::*;
 use crate::layer_bounds::*;
-use crate::layer_handle::*;
 use crate::render_entity::*;
 use crate::renderer_layer::*;
 use crate::stroke_settings::*;
@@ -107,11 +106,12 @@ impl CanvasRenderer {
     ///
     pub (super) fn tes_layer(&mut self, layer_id: canvas::LayerId) {
         let namespace_id    = self.current_namespace;
+        let current_layer   = self.current_layer;
         let core            = Arc::clone(&self.core);
 
         // Generate layers 
         core.sync(|core| {
-            let layer_handle = core.handle_for_layer(namespace_id, layer_id);
+            let layer_handle = core.handle_for_layer(namespace_id, layer_id, current_layer);
 
             self.current_layer  = layer_handle;
             self.current_sprite = None;
@@ -247,22 +247,19 @@ impl CanvasRenderer {
     }
 
     ///
-    /// Swaps two layers, exchanging their content
+    /// Swaps the positions of two layers in the render order
     ///
     pub (super) fn tes_swap_layers(&mut self, layer1: canvas::LayerId, layer2: canvas::LayerId) {
-        let namespace_id = self.current_namespace;
+        let namespace_id    = self.current_namespace;
+        let current_layer   = self.current_layer;
 
-        if layer1 != layer2 {
-            self.core.sync(move |core| {
-                // Swap the two layers in the core
-                let LayerHandle(handle1) = core.handle_for_layer(namespace_id, layer1);
-                let LayerHandle(handle2) = core.handle_for_layer(namespace_id, layer2);
+        self.core.sync(move |core| {
+            // Ensure both layers exist, then exchange their positions in the layer list
+            let layer_handle_1 = core.handle_for_layer(namespace_id, layer1, current_layer);
+            let layer_handle_2 = core.handle_for_layer(namespace_id, layer2, current_layer);
 
-                if handle1 != handle2 {
-                    core.layer_definitions.swap(handle1 as usize, handle2 as usize);
-                }
-            });
-        }
+            core.swap_layer_handles(layer_handle_1, layer_handle_2);
+        });
     }
 
     ///
@@ -272,7 +269,7 @@ impl CanvasRenderer {
         let current_layer_handle    = self.current_layer;
 
         self.core.sync(|core| {
-            let moving_layer_handle = core.handle_for_layer(namespace.local_id(), moving_layer_id);
+            let moving_layer_handle = core.handle_for_layer(namespace.local_id(), moving_layer_id, current_layer_handle);
 
             if moving_layer_handle == current_layer_handle {
                 // Can't move a layer before itself
@@ -336,5 +333,135 @@ impl CanvasRenderer {
                 core.first_layer = moving_layer_handle;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn select_layer(renderer: &mut CanvasRenderer, namespace: canvas::NamespaceId, layer_id: u64) {
+        renderer.tes_namespace(namespace);
+        renderer.tes_layer(canvas::LayerId(layer_id));
+    }
+
+    fn assert_layer_order(renderer: &CanvasRenderer, expected: &[(canvas::NamespaceId, u64)]) {
+        let actual = renderer.core.sync(|core| {
+            let layer_ids = core.layers.iter()
+                .map(|((namespace, layer_id), handle)| (*handle, (*namespace, *layer_id)))
+                .collect::<HashMap<_, _>>();
+
+            let mut actual         = vec![];
+            let mut layer_handle   = Some(core.first_layer);
+
+            while let Some(handle) = layer_handle {
+                let (namespace, layer_id) = layer_ids.get(&handle).expect("ordered layer should have a namespace and ID");
+                actual.push((*namespace, layer_id.0));
+                layer_handle = core.layer_readonly(handle).following_layer;
+            }
+
+            actual
+        });
+
+        let expected = expected.iter()
+            .map(|(namespace, layer_id)| (namespace.local_id(), *layer_id))
+            .collect::<Vec<_>>();
+
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn namespace_layers_are_kept_together_in_id_order() {
+        let default_ns  = canvas::NamespaceId::default();
+        let ns_a        = canvas::NamespaceId::new();
+        let ns_b        = canvas::NamespaceId::new();
+        let mut renderer = CanvasRenderer::new();
+
+        select_layer(&mut renderer, ns_a, 0);
+        select_layer(&mut renderer, ns_a, 2);
+        select_layer(&mut renderer, ns_a, 0);
+        select_layer(&mut renderer, ns_b, 0);
+        select_layer(&mut renderer, ns_a, 1);
+
+        assert_layer_order(&renderer, &[
+            (default_ns, 0),
+            (ns_a, 0),
+            (ns_b, 0),
+            (ns_a, 1),
+            (ns_a, 2),
+        ]);
+    }
+
+    #[test]
+    fn lower_layer_can_be_inserted_at_the_bottom() {
+        let default_ns  = canvas::NamespaceId::default();
+        let ns          = canvas::NamespaceId::new();
+        let mut renderer = CanvasRenderer::new();
+
+        select_layer(&mut renderer, ns, 5);
+        select_layer(&mut renderer, default_ns, 0);
+        renderer.tes_place_layer_before(ns, canvas::LayerId(5));
+
+        renderer.tes_namespace(ns);
+        renderer.tes_layer(canvas::LayerId(0));
+
+        assert_layer_order(&renderer, &[
+            (ns, 0),
+            (ns, 5),
+            (default_ns, 0),
+        ]);
+    }
+
+    #[test]
+    fn new_namespace_layer_after_a_sprite_is_appended() {
+        let default_ns  = canvas::NamespaceId::default();
+        let ns_a        = canvas::NamespaceId::new();
+        let ns_b        = canvas::NamespaceId::new();
+        let mut renderer = CanvasRenderer::new();
+
+        select_layer(&mut renderer, ns_a, 0);
+        renderer.tes_sprite(ns_a.local_id(), canvas::SpriteId(1));
+        select_layer(&mut renderer, ns_b, 0);
+
+        assert_layer_order(&renderer, &[
+            (default_ns, 0),
+            (ns_a, 0),
+            (ns_b, 0),
+        ]);
+    }
+
+    #[test]
+    fn swap_layers_exchanges_positions_without_exchanging_contents() {
+        let default_ns  = canvas::NamespaceId::default();
+        let other_ns    = canvas::NamespaceId::new();
+        let mut renderer = CanvasRenderer::new();
+
+        select_layer(&mut renderer, default_ns, 0);
+        select_layer(&mut renderer, default_ns, 2);
+        select_layer(&mut renderer, default_ns, 5);
+        select_layer(&mut renderer, default_ns, 2);
+        select_layer(&mut renderer, other_ns, 0);
+
+        renderer.tes_namespace(default_ns);
+        renderer.tes_layer_alpha(canvas::LayerId(0), 0.25);
+        renderer.tes_layer_alpha(canvas::LayerId(5), 0.75);
+        renderer.tes_swap_layers(canvas::LayerId(0), canvas::LayerId(5));
+
+        assert_layer_order(&renderer, &[
+            (default_ns, 5),
+            (default_ns, 2),
+            (other_ns, 0),
+            (default_ns, 0),
+        ]);
+
+        let (alpha_0, alpha_5) = renderer.core.sync(|core| {
+            let handle_0 = core.layers[&(default_ns.local_id(), canvas::LayerId(0))];
+            let handle_5 = core.layers[&(default_ns.local_id(), canvas::LayerId(5))];
+            (core.layer_readonly(handle_0).alpha, core.layer_readonly(handle_5).alpha)
+        });
+
+        assert_eq!(alpha_0, 0.25);
+        assert_eq!(alpha_5, 0.75);
     }
 }
