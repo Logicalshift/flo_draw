@@ -75,16 +75,18 @@ where
     /// Moves the content of the specified sprite to the current layer
     ///
     pub (crate) fn sprite_move_from(&mut self, sprite_id: canvas::SpriteId) {
-        let namespace_id    = self.current_state.namespace;
-        let layer_id        = self.layer(self.current_layer).and_then(|layer| layer.id);
+        let sprite_namespace    = self.current_state.namespace;
+        let layer               = self.layer(self.current_layer);
+        let layer_id            = layer.as_ref().and_then(|layer| (*layer).id);
+        let layer_namespace     = layer.map(|layer| layer.namespace);
 
         // Clear the current layer to release any resources it's using
         self.clear_layer(self.current_layer);
 
-        if let Some(sprite_layer_handle) = self.sprites.get(&(namespace_id, sprite_id)) {
+        if let (Some(layer_namespace), Some(sprite_layer_handle)) = (layer_namespace, self.sprites.get(&(sprite_namespace, sprite_id))) {
             // Copy the sprite layer
             let sprite_layer_handle = *sprite_layer_handle;
-            let layer_copy          = self.clone_layer(sprite_layer_handle, namespace_id, layer_id);
+            let layer_copy          = self.clone_layer(sprite_layer_handle, layer_namespace, layer_id);
 
             // Replace the current layer with the sprite layer
             self.layers.insert(self.current_layer.0, layer_copy);
