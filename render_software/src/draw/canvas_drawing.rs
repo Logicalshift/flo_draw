@@ -599,4 +599,185 @@ mod namespace_order_tests {
         assert_eq!(before_canvas,  after_canvas,    "canvas namespace position must not change after ClearLayer");
         assert_eq!(before_physics, after_physics,   "physics namespace position must not change after ClearLayer");
     }
+
+    #[test]
+    fn out_of_order_layer_ids_are_ordered_in_new_namespace() {
+        // A namespace whose first layer is Layer(2) should still place lower-numbered layers underneath it
+        let ns          = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns),
+            canvas::Draw::Layer(canvas::LayerId(2)),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Layer(canvas::LayerId(1)),
+        ]);
+
+        let pos0 = position_of(&drawing, ns, canvas::LayerId(0)).unwrap();
+        let pos1 = position_of(&drawing, ns, canvas::LayerId(1)).unwrap();
+        let pos2 = position_of(&drawing, ns, canvas::LayerId(2)).unwrap();
+
+        assert!(pos0 < pos1,
+            "layer 0 (pos {}) should be below layer 1 (pos {})", pos0, pos1);
+        assert!(pos1 < pos2,
+            "layer 1 (pos {}) should be below layer 2 (pos {})", pos1, pos2);
+    }
+
+    #[test]
+    fn out_of_order_layer_ids_are_ordered_in_existing_namespace() {
+        // Adding lower-numbered layers to an existing namespace should insert them below the higher ones
+        let ns          = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns),
+            canvas::Draw::Layer(canvas::LayerId(5)),
+            canvas::Draw::Layer(canvas::LayerId(3)),
+            canvas::Draw::Layer(canvas::LayerId(4)),
+        ]);
+
+        let pos3 = position_of(&drawing, ns, canvas::LayerId(3)).unwrap();
+        let pos4 = position_of(&drawing, ns, canvas::LayerId(4)).unwrap();
+        let pos5 = position_of(&drawing, ns, canvas::LayerId(5)).unwrap();
+
+        assert!(pos3 < pos4,
+            "layer 3 (pos {}) should be below layer 4 (pos {})", pos3, pos4);
+        assert!(pos4 < pos5,
+            "layer 4 (pos {}) should be below layer 5 (pos {})", pos4, pos5);
+    }
+
+    #[test]
+    fn new_namespace_layer_after_sprite_is_appended_to_ordered_layers() {
+        // Creating a layer in a new namespace while a sprite is selected should use the last ordered layer as the anchor
+        let ns_a        = canvas::NamespaceId::new();
+        let ns_b        = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns_a),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Sprite(canvas::SpriteId(1)),
+            canvas::Draw::Namespace(ns_b),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+        ]);
+
+        let default_pos = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(0)).unwrap();
+        let pos_a       = position_of(&drawing, ns_a, canvas::LayerId(0)).unwrap();
+        let pos_b       = position_of(&drawing, ns_b, canvas::LayerId(0)).unwrap();
+
+        assert!(default_pos < pos_a,
+            "default layer 0 (pos {}) should be below the sprite namespace's layer (pos {})", default_pos, pos_a);
+        assert!(pos_a < pos_b,
+            "namespace A layer 0 (pos {}) should be below namespace B layer 0 (pos {})", pos_a, pos_b);
+    }
+
+    #[test]
+    fn move_sprite_from_preserves_layer_namespace_and_id() {
+        // MoveSpriteFrom replaces the layer contents, but the layer should keep its namespace and ID metadata
+        let ns          = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Layer(canvas::LayerId(1)),
+            canvas::Draw::Sprite(canvas::SpriteId(1)),
+            canvas::Draw::Layer(canvas::LayerId(1)),
+            canvas::Draw::MoveSpriteFrom(canvas::SpriteId(1)),
+            canvas::Draw::Layer(canvas::LayerId(2)),
+        ]);
+
+        let pos0 = position_of(&drawing, ns, canvas::LayerId(0)).unwrap();
+        let pos1 = position_of(&drawing, ns, canvas::LayerId(1)).unwrap();
+        let pos2 = position_of(&drawing, ns, canvas::LayerId(2)).unwrap();
+
+        assert!(pos0 < pos1,
+            "layer 0 (pos {}) should be below layer 1 (pos {}) after MoveSpriteFrom", pos0, pos1);
+        assert!(pos1 < pos2,
+            "layer 1 (pos {}) should be below layer 2 (pos {}) after MoveSpriteFrom", pos1, pos2);
+    }
+
+    #[test]
+    fn new_lowest_layer_is_inserted_at_start_of_ordered_layers() {
+        // If the next-higher layer is already first in the stack, a new lower layer should become the new first layer
+        let ns          = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns),
+            canvas::Draw::Layer(canvas::LayerId(5)),
+            canvas::Draw::PlaceLayerBefore(canvas::NamespaceId::default(), canvas::LayerId(0)),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+        ]);
+
+        let default_pos = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(0)).unwrap();
+        let pos0        = position_of(&drawing, ns, canvas::LayerId(0)).unwrap();
+        let pos5        = position_of(&drawing, ns, canvas::LayerId(5)).unwrap();
+
+        assert_eq!(pos0, 0, "the new lowest layer should be the first layer in ordered_layers");
+        assert!(pos0 < pos5,
+            "layer 0 (pos {}) should be below layer 5 (pos {})", pos0, pos5);
+        assert!(pos5 < default_pos,
+            "layer 5 (pos {}) should still be below the default layer (pos {})", pos5, default_pos);
+    }
+
+    #[test]
+    fn swap_layers_swaps_the_requested_layers_not_layer_id_indexes() {
+        // ordered_layers contains layers from multiple namespaces, so swapping must resolve handles rather than
+        // using the layer IDs as indexes into ordered_layers
+        let ns          = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Namespace(canvas::NamespaceId::default()),
+            canvas::Draw::Layer(canvas::LayerId(2)),
+        ]);
+
+        let before_default_0 = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(0)).unwrap();
+        let before_default_2 = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(2)).unwrap();
+        let before_ns_0      = position_of(&drawing, ns, canvas::LayerId(0)).unwrap();
+
+        drawing.draw([
+            canvas::Draw::SwapLayers(canvas::LayerId(0), canvas::LayerId(2)),
+        ]);
+
+        let after_default_0 = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(0)).unwrap();
+        let after_default_2 = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(2)).unwrap();
+        let after_ns_0      = position_of(&drawing, ns, canvas::LayerId(0)).unwrap();
+
+        assert_eq!(after_default_0, before_default_2,
+            "default layer 0 should take the position previously occupied by default layer 2");
+        assert_eq!(after_default_2, before_default_0,
+            "default layer 2 should take the position previously occupied by default layer 0");
+        assert_eq!(after_ns_0, before_ns_0,
+            "the layer in the other namespace should not move when swapping default namespace layers");
+    }
+
+    #[test]
+    fn swap_layers_supports_sparse_layer_ids() {
+        // Layer IDs do not have to be sequential, so they must not be used directly as indexes into ordered_layers
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Layer(canvas::LayerId(5)),
+        ]);
+
+        let before_0 = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(0)).unwrap();
+        let before_5 = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(5)).unwrap();
+
+        drawing.draw([
+            canvas::Draw::SwapLayers(canvas::LayerId(0), canvas::LayerId(5)),
+        ]);
+
+        let after_0 = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(0)).unwrap();
+        let after_5 = position_of(&drawing, canvas::NamespaceId::default(), canvas::LayerId(5)).unwrap();
+
+        assert_eq!(after_0, before_5,
+            "layer 0 should take the position previously occupied by layer 5");
+        assert_eq!(after_5, before_0,
+            "layer 5 should take the position previously occupied by layer 0");
+    }
 }
