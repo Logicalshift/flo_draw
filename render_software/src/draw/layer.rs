@@ -160,7 +160,7 @@ where
                 closest_previous_layer_id   = test_layer_id.0;
             }
 
-            if test_namespace == namespace && test_layer_id.0 > layer_id.0 && test_layer_id.0 < closest_next_layer_id {
+            if test_namespace == namespace && test_layer_id.0 > layer_id.0 && test_layer_id.0 <= closest_next_layer_id {
                 next_layer_handle       = Some(*layer_handle);
                 closest_next_layer_id   = test_layer_id.0;
             }

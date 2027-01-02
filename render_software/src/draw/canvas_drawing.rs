@@ -365,6 +365,23 @@ mod namespace_order_tests {
     }
 
     ///
+    /// Checks the complete layer order, including each layer's namespace and ID
+    ///
+    fn assert_layer_order(drawing: &TestDrawing, expected: &[(canvas::NamespaceId, u64)]) {
+        let actual = drawing.ordered_layers.iter()
+            .map(|handle| {
+                let layer = drawing.layers.get(handle.0).expect("ordered layer should exist");
+                (layer.namespace, layer.id.expect("ordered layer should have an ID"))
+            })
+            .collect::<Vec<_>>();
+        let expected = expected.iter()
+            .map(|(namespace, layer_id)| (namespace.local_id(), canvas::LayerId(*layer_id)))
+            .collect::<Vec<_>>();
+
+        assert_eq!(actual, expected);
+    }
+
+    ///
     /// Creates a drawing containing five namespaces in a defined order, matching the structure
     /// from the user's drawing instructions:
     ///
@@ -719,6 +736,105 @@ mod namespace_order_tests {
             "layer 0 (pos {}) should be below layer 5 (pos {})", pos0, pos5);
         assert!(pos5 < default_pos,
             "layer 5 (pos {}) should still be below the default layer (pos {})", pos5, default_pos);
+    }
+
+    #[test]
+    fn new_namespace_layer_is_inserted_after_the_current_layer() {
+        // A new namespace attaches to the current layer, even when that layer is not the last layer
+        let default_ns  = canvas::NamespaceId::default();
+        let ns_a        = canvas::NamespaceId::new();
+        let ns_b        = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns_a),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Layer(canvas::LayerId(1)),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Namespace(ns_b),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+        ]);
+
+        assert_layer_order(&drawing, &[
+            (default_ns, 0),
+            (ns_a, 0),
+            (ns_b, 0),
+            (ns_a, 1),
+        ]);
+    }
+
+    #[test]
+    fn new_layer_is_inserted_before_the_next_layer_in_its_namespace() {
+        // If another namespace separates the previous and next layers, the new layer goes immediately
+        // before the next layer in its own namespace rather than immediately after the previous layer
+        let default_ns  = canvas::NamespaceId::default();
+        let ns_a        = canvas::NamespaceId::new();
+        let ns_b        = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns_a),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Layer(canvas::LayerId(2)),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Namespace(ns_b),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Namespace(ns_a),
+            canvas::Draw::Layer(canvas::LayerId(1)),
+        ]);
+
+        assert_layer_order(&drawing, &[
+            (default_ns, 0),
+            (ns_a, 0),
+            (ns_b, 0),
+            (ns_a, 1),
+            (ns_a, 2),
+        ]);
+    }
+
+    #[test]
+    fn new_lower_layer_is_inserted_immediately_before_the_next_higher_layer() {
+        // With no lower layer in the namespace, the layer before the next higher ID is the anchor,
+        // even when that anchor belongs to a different namespace
+        let default_ns  = canvas::NamespaceId::default();
+        let ns_a        = canvas::NamespaceId::new();
+        let ns_b        = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns_b),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+            canvas::Draw::Namespace(ns_a),
+            canvas::Draw::Layer(canvas::LayerId(5)),
+            canvas::Draw::Layer(canvas::LayerId(3)),
+        ]);
+
+        assert_layer_order(&drawing, &[
+            (default_ns, 0),
+            (ns_b, 0),
+            (ns_a, 3),
+            (ns_a, 5),
+        ]);
+    }
+
+    #[test]
+    fn maximum_layer_id_can_anchor_a_lower_layer() {
+        // LayerId uses u64, so the maximum value must still be found as the next higher layer
+        let default_ns  = canvas::NamespaceId::default();
+        let ns          = canvas::NamespaceId::new();
+        let mut drawing = CanvasDrawing::<F32LinearPixel, 4>::empty();
+
+        drawing.draw([
+            canvas::Draw::Namespace(ns),
+            canvas::Draw::Layer(canvas::LayerId(u64::MAX)),
+            canvas::Draw::Layer(canvas::LayerId(0)),
+        ]);
+
+        assert_layer_order(&drawing, &[
+            (default_ns, 0),
+            (ns, 0),
+            (ns, u64::MAX),
+        ]);
     }
 
     #[test]
