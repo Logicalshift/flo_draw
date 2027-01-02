@@ -16,7 +16,7 @@ pub fn main() {
     with_2d_graphics(|| {
         // Load a png file
         let flo_bytes: &[u8]    = include_bytes!["flo_drawing_on_window.png"];
-        let lato                = CanvasFontFace::from_slice(include_bytes!["Lato-Regular.ttf"]);
+        let lato                = CanvasFontFace::from_slice(include_bytes!["Lato-Regular.ttf"]).unwrap();
 
         // Create a window
         let (canvas, events)    = create_drawing_window_with_events("Filtered texture");

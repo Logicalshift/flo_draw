@@ -269,7 +269,7 @@ canvas.draw(|gc| {
 
 `flo_canvas` comes with a set of instructions for basic text rendering and layout, and a formatting library for more advanced layout.
 
-For the basic functions, it’s first necessary to associate a font file with an ID. A font file must be loaded into a `CanvasFontFace` structure. `CanvasFontFace::from_slice(&u8_slice)` will create one from a reference to a slice of binary data, and `CanvasFontFace::from_bytes(u8_vec)` will create one by passing ownership of a `Vec<u8>` to the new font structure. The format should be ttf, otf or woff.
+For the basic functions, it’s first necessary to associate a font file with an ID. A font file must be loaded into a `CanvasFontFace` structure. `CanvasFontFace::from_slice(&u8_slice)` will create one from a reference to a slice of binary data, and `CanvasFontFace::from_bytes(u8_vec)` will create one by passing ownership of a `Vec<u8>` to the new font structure. The format should be ttf, otf or woff. Both of these return `None` if the font data cannot be loaded, so a font that is corrupt or in an unsupported format can be handled without panicking.
 
 This font can be loaded into the canvas by using `gc.define_font_data(FontId(2), Arc::clone(&font_face))`.  The font size can be set by calling `set_font_size(FontId(2), em_size)`, and a text string can be rendered at a particular position by using `draw_text(FontId(2), String::from("text"), x, y)`. This allows simple text positioning on a canvas, but doesn’t provide a lot of information about how that text will appear. The colour of the text is determined by the currently set fill colour.
 
@@ -280,7 +280,7 @@ It’s also possible to lay out text with formatting changes. To do this, call `
 The simplest way to get this feedback and measure some text is to call the `::measure_text(&font_face, "text", em_size)` function. This will return the size of a string laid out using a font of a particular em\_size. Unlike the other functions, this is a bare function and is called without needing a graphics context. This will return the bounding box for the text in the specified font, along with the position of the baseline for any following text.
 
 ```rust
-let lato        = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf"));
+let lato        = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf")).unwrap();
 
 let hello_size  = measure_text(&lato, "Hello, World", 100.0);
 let (min, max)  = hello_size.inner_bounds;
@@ -325,8 +325,8 @@ Drawing annotations of any kind can be added to a line layout using the `line_la
 To make this even easier, both `Vec<Draw>` and the `CanvasFontLineLayout` structure itself implement `GraphicsContext`, so you can call the same graphics context functions used on a canvas directly on the line layout. For instance, `line_layout.new_path()` will add a new path instruction to an existing text layout.
 
 ```rust
-let lato        = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf"));
-let lato_bold   = CanvasFontFace::from_slice(include_bytes!("Lato-Bold.ttf"));
+let lato        = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf")).unwrap();
+let lato_bold   = CanvasFontFace::from_slice(include_bytes!("Lato-Bold.ttf")).unwrap();
 
 canvas.draw(|gc| {
     gc.define_font_data(FontId(1), Arc::clone(&lato));

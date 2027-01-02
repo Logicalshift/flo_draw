@@ -607,6 +607,9 @@ pub enum DecoderError {
     /// The decoder was asked for a result when it was not ready (usually indicates an internal bug)
     NotReady,
 
+    /// The font data could not be parsed
+    InvalidFont,
+
     /// The decoder was expecting a state as a partial match but it was completed
     UnexpectedlyComplete,
 }
@@ -1724,7 +1727,7 @@ impl CanvasDecoder {
         // Generate the result once finished
         if bytes.ready() {
             let bytes   = bytes.to_bytes()?;
-            let font    = CanvasFontFace::from_bytes(bytes);
+            let font    = CanvasFontFace::from_bytes(bytes).ok_or(DecoderError::InvalidFont)?;
             Ok((DecoderState::None, Some(Draw::Font(font_id, FontOp::UseFontDefinition(font)))))
         } else {
             Ok((DecoderState::FontOpTtf(font_id, bytes), None))
@@ -2651,7 +2654,7 @@ mod test {
 
     #[test]
     fn decode_font_data() {
-        let font = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf"));
+        let font = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf")).unwrap();
 
         check_round_trip_single(Draw::Font(FontId(42), FontOp::UseFontDefinition(font)));
     }

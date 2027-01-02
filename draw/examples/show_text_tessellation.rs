@@ -20,7 +20,7 @@ use std::collections::{HashMap};
 ///
 pub fn main() {
     with_2d_graphics(|| {
-        let lato        = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf"));
+        let lato        = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf")).unwrap();
 
         // Create a drawing target. canvas is our renderer, and stream is where these instructions are sent to
         let (canvas, canvas_stream) = DrawingTarget::new();

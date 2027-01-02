@@ -17,8 +17,8 @@ use std::time::{Instant};
 ///
 pub fn main() {
     // Load the Lato font that we'll use for the test
-    let lato        = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf"));
-    let lato_bold   = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Bold.ttf"));
+    let lato        = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf")).unwrap();
+    let lato_bold   = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Bold.ttf")).unwrap();
 
     // Create some drawing commands to render the text
     let mut gc = vec![];

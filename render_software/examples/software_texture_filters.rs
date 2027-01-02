@@ -15,7 +15,7 @@ use std::sync::*;
 pub fn main() {
     // Load a png file
     let flo_bytes: &[u8]    = include_bytes!["flo_drawing_on_window.png"];
-    let lato                = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf"));
+    let lato                = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf")).unwrap();
 
     for filter in [TextureFilter::AlphaBlend(0.7), TextureFilter::GaussianBlur(16.0), TextureFilter::DisplacementMap(TextureId(1), 8.0, 8.0), TextureFilter::Mask(TextureId(2))] {
         // Create drawing instructions for the png

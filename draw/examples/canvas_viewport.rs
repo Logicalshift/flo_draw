@@ -22,7 +22,7 @@ use std::sync::*;
 
 pub fn main() {
     with_2d_graphics(|| {
-        let lato = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf"));
+        let lato = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf")).unwrap();
 
         // Create the window properties and add in a binding for the viewport
         let mut window_properties   = WindowProperties::from(&"Canvas viewport");

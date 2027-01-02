@@ -10,7 +10,7 @@ pub fn main() {
     with_2d_graphics(|| {
         // Create a window with a canvas to draw on
         let canvas      = create_drawing_window("Reordering layers");
-        let lato_bold   = CanvasFontFace::from_slice(include_bytes!("Lato-Bold.ttf"));
+        let lato_bold   = CanvasFontFace::from_slice(include_bytes!("Lato-Bold.ttf")).unwrap();
 
         canvas.draw(|gc| {
             gc.clear_canvas(Color::Rgba(0.5, 0.8, 1.0, 1.0));

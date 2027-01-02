@@ -61,24 +61,28 @@ mod canvas_font_face {
         ///
         /// Creates a new font by loading the fonts from a slice
         ///
-        pub fn from_slice(bytes: &[u8]) -> Arc<CanvasFontFace> {
+        /// Returns `None` if the font data is invalid
+        ///
+        pub fn from_slice(bytes: &[u8]) -> Option<Arc<CanvasFontFace>> {
             Self::from_bytes(Vec::from(bytes))
         }
 
         ///
         /// Creates a new font by loading the fonts from a byte array
         ///
-        pub fn from_bytes(bytes: Vec<u8>) -> Arc<CanvasFontFace> {
+        /// Returns `None` if the font data is invalid
+        ///
+        pub fn from_bytes(bytes: Vec<u8>) -> Option<Arc<CanvasFontFace>> {
             // Pin the data for this font face
             let data = bytes.into_boxed_slice();
-            Arc::new(Self::from_pinned(Arc::new(data.into()), 0))
+            Some(Arc::new(Self::from_pinned(Arc::new(data.into()), 0)?))
         }
 
-        pub (crate) fn from_pinned(data: Arc<Pin<Box<[u8]>>>, _font_index: u32) -> CanvasFontFace {
+        pub (crate) fn from_pinned(data: Arc<Pin<Box<[u8]>>>, _font_index: u32) -> Option<CanvasFontFace> {
             // Generate the font face
-            CanvasFontFace {
+            Some(CanvasFontFace {
                 data:       data,
-            }
+            })
         }
 
         ///
@@ -130,7 +134,21 @@ mod canvas_font_face {
         #[borrows(data)] #[covariant] ttf_font: ttf_parser::Face<'this>,
 
         /// The shaper for this font, created on first use and shared by every layout that uses this font face
-        shaper: Mutex<Option<CachedShaper>>,
+        shaper: Mutex<ShaperCache>,
+    }
+
+    ///
+    /// State of the cached shaper for a font face
+    ///
+    enum ShaperCache {
+        /// The shaper has not been created yet
+        NotCreated,
+
+        /// The shaper could not be created for this font (eg, because the font has no usable layout tables)
+        Unavailable,
+
+        /// The shaper is ready for use
+        Ready(CachedShaper),
     }
 
     ///
@@ -155,31 +173,37 @@ mod canvas_font_face {
         ///
         /// Creates a new font by loading the fonts from a slice
         ///
-        pub fn from_slice(bytes: &[u8]) -> Arc<CanvasFontFace> {
+        /// Returns `None` if the font data is invalid
+        ///
+        pub fn from_slice(bytes: &[u8]) -> Option<Arc<CanvasFontFace>> {
             Self::from_bytes(Vec::from(bytes))
         }
 
         ///
         /// Creates a new font by loading the fonts from a byte array
         ///
-        pub fn from_bytes(bytes: Vec<u8>) -> Arc<CanvasFontFace> {
+        /// Returns `None` if the font data is invalid
+        ///
+        pub fn from_bytes(bytes: Vec<u8>) -> Option<Arc<CanvasFontFace>> {
             // Pin the data for this font face
             let data = bytes.into_boxed_slice();
-            Arc::new(Self::from_pinned(Arc::new(data.into()), 0))
+            Some(Arc::new(Self::from_pinned(Arc::new(data.into()), 0)?))
         }
 
         ///
         /// Creates a new font by reading the font at a particular index from the supplied data
         ///
+        /// Returns `None` if the font data is invalid
+        ///
         #[cfg(feature = "outline-fonts")]
-        pub (crate) fn from_pinned(data: Arc<Pin<Box<[u8]>>>, font_index: u32) -> CanvasFontFace {
+        pub (crate) fn from_pinned(data: Arc<Pin<Box<[u8]>>>, font_index: u32) -> Option<CanvasFontFace> {
             // Load into the TTF parser with scary self-referential data
-            let font_face = CanvasFontFaceBuilder {
+            let font_face = CanvasFontFaceTryBuilder {
                 data:               data,
                 font_index:         font_index,
-                ttf_font_builder:   |data: &Arc<Pin<Box<[u8]>>>| { ttf_parser::Face::parse(&**data, font_index as _).unwrap() },
-                shaper:             Mutex::new(None),
-            }.build();
+                ttf_font_builder:   |data: &Arc<Pin<Box<[u8]>>>| { ttf_parser::Face::parse(&**data, font_index as _) },
+                shaper:             Mutex::new(ShaperCache::NotCreated),
+            }.try_build().ok();
 
             // Generate the font face
             font_face
@@ -194,7 +218,7 @@ mod canvas_font_face {
 
             (0..num_fonts)
                 .into_iter()
-                .map(|font_idx| CanvasFontFace::from_pinned(data.clone(), font_idx))
+                .filter_map(|font_idx| CanvasFontFace::from_pinned(data.clone(), font_idx))
                 .collect()
         }
 
@@ -344,14 +368,14 @@ mod canvas_font_face {
         /// Creates a TTF font face for this font
         ///
         /// Note that this creates a new shaper every time it is called: use `shape_text` instead
-        /// when laying out text so that the shaper can be re-used.
+        /// when laying out text so that the shaper can be re-used. Returns `None` if allsorts is
+        /// unable to load the font (eg, because it has no usable cmap table).
         ///
-        pub fn allsorts_font<'a>(&'a self) -> allsorts::Font<CanvasTableProvider<'a>> {
+        pub fn allsorts_font<'a>(&'a self) -> Option<allsorts::Font<CanvasTableProvider<'a>>> {
             let face            = self.ttf_font();
             let table_provider  = CanvasTableProvider(face);
 
-            allsorts::Font::new(table_provider)
-                .expect("unable to load font tables")
+            allsorts::Font::new(table_provider).ok()
         }
 
         ///
@@ -362,28 +386,42 @@ mod canvas_font_face {
         /// this is much faster than creating a new one for every call (which is what
         /// `allsorts_font` does).
         ///
-        pub fn shape_text(&self, text: &str) -> Vec<gpos::Info> {
+        /// Returns `None` if the font cannot be shaped (in which case no text will be rendered for
+        /// this font, but no panic will occur)
+        ///
+        pub fn shape_text(&self, text: &str) -> Option<Vec<gpos::Info>> {
             // Fetch the shaper, creating it if this is the first time this font has been used for layout
-            let mut shaper_cache    = self.borrow_shaper().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let font_index          = *self.borrow_font_index();
+            let shaper_cache    = &mut *self.borrow_shaper().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
 
-            let cached_shaper       = shaper_cache.get_or_insert_with(|| {
-                let data = Arc::clone(self.borrow_data());
+            if let ShaperCache::NotCreated = shaper_cache {
+                let font_index  = *self.borrow_font_index();
+                let data        = Arc::clone(self.borrow_data());
 
-                CachedShaperBuilder {
+                let new_shaper  = CachedShaperTryBuilder {
                     data,
-                    ttf_face_builder:   move |data: &Arc<Pin<Box<[u8]>>>| ttf_parser::Face::parse(&**data, font_index as _).expect("unable to parse font"),
-                    shaper_builder:     |ttf_face| allsorts::Font::new(CanvasTableProvider(ttf_face)).expect("unable to load font tables"),
-                }.build()
-            });
+                    ttf_face_builder:   move |data: &Arc<Pin<Box<[u8]>>>| ttf_parser::Face::parse(&**data, font_index as _).map_err(|_| ()),
+                    shaper_builder:     |ttf_face| allsorts::Font::new(CanvasTableProvider(ttf_face)).map_err(|_| ()),
+                }.try_build();
+
+                *shaper_cache = match new_shaper {
+                    Ok(shaper)  => ShaperCache::Ready(shaper),
+                    Err(())     => ShaperCache::Unavailable,
+                };
+            }
 
             // Perform the layout with the cached shaper
-            cached_shaper.with_shaper_mut(|shaper| {
-                let glyphs  = shaper.map_glyphs(text, tag::LATN, MatchingPresentation::NotRequired);
-                let shape   = shaper.shape(glyphs, tag::LATN, Some(tag::DFLT), &gsub::Features::Mask(gsub::FeatureMask::default()), None, true);
+            match shaper_cache {
+                ShaperCache::Ready(cached_shaper) => {
+                    Some(cached_shaper.with_shaper_mut(|shaper| {
+                        let glyphs  = shaper.map_glyphs(text, tag::LATN, MatchingPresentation::NotRequired);
+                        let shape   = shaper.shape(glyphs, tag::LATN, Some(tag::DFLT), &gsub::Features::Mask(gsub::FeatureMask::default()), None, true);
 
-                shape.ok().unwrap_or_else(|| vec![])
-            })
+                        shape.ok().unwrap_or_else(|| vec![])
+                    }))
+                }
+
+                ShaperCache::NotCreated | ShaperCache::Unavailable => None
+            }
         }
     }
 }
@@ -459,7 +497,7 @@ impl<'de> Deserialize<'de> for CanvasFontFace {
                 let bytes: Vec<u8>  = seq.next_element()? .ok_or_else(|| de::Error::invalid_length(0, &self))?;
                 let data            = bytes.into_boxed_slice();
                 let data            = Arc::new(data.into());
-                Ok(CanvasFontFace::from_pinned(data, 0))
+                CanvasFontFace::from_pinned(data, 0).ok_or_else(|| de::Error::custom("invalid font data"))
             }
 
             fn visit_map<V>(self, mut map: V) -> Result<CanvasFontFace, V::Error>
@@ -479,7 +517,7 @@ impl<'de> Deserialize<'de> for CanvasFontFace {
                 let data            = data.ok_or_else(|| de::Error::missing_field("data"))?;
                 let data            = data.into_boxed_slice();
                 let data            = Arc::new(data.into());
-                Ok(CanvasFontFace::from_pinned(data, 0))
+                CanvasFontFace::from_pinned(data, 0).ok_or_else(|| de::Error::custom("invalid font data"))
             }
         }
 
@@ -496,19 +534,26 @@ mod test {
     #[cfg(feature = "outline-fonts")]
     #[test]
     fn load_lato() {
-        CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf"));
+        CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf")).unwrap();
     }
 
     #[cfg(feature = "outline-fonts")]
     #[test]
     fn load_allsorts() {
-        let font = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf"));
-        font.allsorts_font();
+        let font = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf")).unwrap();
+        assert!(font.allsorts_font().is_some());
+    }
+
+    #[cfg(feature = "outline-fonts")]
+    #[test]
+    fn invalid_font_fails_gracefully() {
+        // Loading nonsense should return None rather than panicking
+        assert!(CanvasFontFace::from_slice(b"not a font").is_none());
     }
 
     #[test]
     fn serialize_deserialize_font_face() {
-        let font    = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf"));
+        let font    = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf")).unwrap();
         let encoded = serde_json::to_string(&font).unwrap();
         let decoded = serde_json::from_str::<Arc<CanvasFontFace>>(&encoded).unwrap();
 

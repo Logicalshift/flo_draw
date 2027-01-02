@@ -409,7 +409,7 @@ mod test {
     #[test]
     fn only_one_font_definition_survives_clear_layer() {
         let (context, stream)   = DrawingTarget::new();
-        let lato                = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf"));
+        let lato                = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf")).unwrap();
 
         context.draw(|gc| {
             gc.layer(LayerId(1));
@@ -444,7 +444,7 @@ mod test {
     #[test]
     fn only_one_font_size_survives_clear_layer() {
         let (context, stream)   = DrawingTarget::new();
-        let lato                = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf"));
+        let lato                = CanvasFontFace::from_slice(include_bytes!("../test_data/Lato-Regular.ttf")).unwrap();
 
         context.draw(|gc| {
             gc.layer(LayerId(1));

@@ -20,7 +20,7 @@ use std::sync::*;
 /// Size of the badge icons in pixels
 const BADGE_SIZE: usize = 100;
 
-static LATO: Lazy<Arc<CanvasFontFace>> = Lazy::new(|| CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf")));
+static LATO: Lazy<Arc<CanvasFontFace>> = Lazy::new(|| CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf")).unwrap());
 
 ///
 /// Draws a section badge

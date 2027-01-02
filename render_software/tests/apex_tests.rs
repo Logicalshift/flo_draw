@@ -42,7 +42,7 @@ fn edges_layer_0(instructions: impl 'static + Send + Sync + Iterator<Item=Draw>)
 #[test]
 fn apexes_letter_o() {
     // We'll render a lato 'o' at 16 pixels to generate an edge plan
-    let lato = CanvasFontFace::from_slice(LATO);
+    let lato = CanvasFontFace::from_slice(LATO).unwrap();
 
     let mut drawing = vec![];
     drawing.define_font_data(FontId(1), Arc::clone(&lato));

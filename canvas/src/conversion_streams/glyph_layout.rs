@@ -240,7 +240,7 @@ mod test {
     fn layout_hello_world() {
         executor::block_on(async {
             // Set up loading a font from a byte stream
-            let lato            = CanvasFontFace::from_slice(include_bytes!("../../test_data/Lato-Regular.ttf"));
+            let lato            = CanvasFontFace::from_slice(include_bytes!("../../test_data/Lato-Regular.ttf")).unwrap();
 
             let instructions    = vec![
                 Draw::Font(FontId(1), FontOp::UseFontDefinition(lato)),
@@ -306,7 +306,7 @@ mod test {
     fn layout_hello_world_with_continue() {
         executor::block_on(async {
             // Set up loading a font from a byte stream
-            let lato            = CanvasFontFace::from_slice(include_bytes!("../../test_data/Lato-Regular.ttf"));
+            let lato            = CanvasFontFace::from_slice(include_bytes!("../../test_data/Lato-Regular.ttf")).unwrap();
 
             let instructions    = vec![
                 Draw::Font(FontId(1), FontOp::UseFontDefinition(lato.clone())),

@@ -12,7 +12,7 @@ use std::sync::*;
 
 pub fn main() {
     with_2d_graphics(|| {
-        let lato = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf"));
+        let lato = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf")).unwrap();
 
         // Create the window properties with a computed binding that maps directly to the window size
         let window_properties   = WindowProperties::from(&"Canvas viewport");

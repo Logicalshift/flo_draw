@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 ///
 pub fn main() {
     with_2d_graphics(|| {
-        let lato        = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf"));
+        let lato        = CanvasFontFace::from_slice(include_bytes!("Lato-Regular.ttf")).unwrap();
 
         // Create a window
         let canvas      = create_drawing_window("Wibble");

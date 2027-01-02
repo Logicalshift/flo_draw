@@ -334,9 +334,9 @@ impl CanvasFontLineLayout {
         // Take the pending characters to be processed
         let pending         = mem::take(&mut self.pending);
 
-        // Shape the pending text (the shaper is cached and re-used by the font face)
+        // Shape the pending text (the shaper is cached and re-used by the font face, and is skipped if the font can't be shaped)
         let ttf_font        = self.font.ttf_font();
-        let shape           = self.font.shape_text(&pending);
+        let shape           = self.font.shape_text(&pending).unwrap_or_default();
 
         // The scale factor is used to convert between font units and screen units
         let scale_factor    = self.em_size / self.units_per_em;
