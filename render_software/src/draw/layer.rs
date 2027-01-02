@@ -17,6 +17,9 @@ pub struct LayerHandle(pub usize);
 /// Data associated with a drawing layer
 ///
 pub struct Layer {
+    /// The local ID for the namespace that this layer is in
+    pub (super) namespace: usize,
+
     /// The transparency of this layer
     pub (super) alpha: f64,
 
@@ -53,7 +56,8 @@ pub struct Layer {
 
 impl Default for Layer {
     fn default() -> Self {
-        Layer { 
+        Layer {
+            namespace:          canvas::NamespaceId::default().local_id(),
             alpha:              1.0,
             last_transform:     canvas::Transform2D::identity(),
             blend_mode:         AlphaOperation::SourceOver,
@@ -88,6 +92,70 @@ where
     TPixel: 'static + Send + Sync + Pixel<N>,
 {
     ///
+    /// Returns the layer that should appear before the specified layer, or None if it should be the new
+    /// first layer. This assumes that the layer ID is new: if the layer already exists in the drawing,
+    /// the return value will not be whatever is currently before the layer but rather where it would
+    /// appear if the layer was not.
+    ///
+    /// The rules for layers has to support re-ordering and namespaced layers. If neither of those are
+    /// in use, layers always get created in order.
+    ///
+    /// The rules are:
+    ///
+    ///  * Layer ID 0 in the default namespace is the bottom-most layer
+    ///  * Layers are placed after the next-lowest layer in the same namespace, unless that layer is followed by 
+    ///    layers in a different namespace
+    ///  * If the layer is followed by layers in a different namespace, we search forward in the stack until we
+    ///    find a layer in the same namespace and place the layer before that one. If no layer is found, then
+    ///    we revert back to placing after the next lowest layer.
+    ///  * If there are *no* layers in the layer's namespace, the layer is placed after the current layer
+    ///
+    /// (This means that if you create a layer, switch namespaces and then create more layers, the new
+    /// namespace forms a set of layers between the current layer and the next layer in the old namespace,
+    /// so namespaces can be used to create a kind of layer hierarchy)
+    ///
+    fn layer_before(&self, namespace: usize, layer_id: canvas::LayerId) -> Option<LayerHandle> {
+        // Find the closest existing layer ID
+        let mut previous_layer_handle   = None;
+        let mut closest_layer_id        = 0;
+        for ((test_namespace, test_layer_id), layer_handle) in self.handle_for_layer.iter() {
+            if *test_namespace == namespace && test_layer_id.0 <= layer_id.0 && test_layer_id.0 >= closest_layer_id {
+                previous_layer_handle   = Some(*layer_handle);
+                closest_layer_id        = test_layer_id.0;
+            }
+        }
+
+        if let Some(previous_layer_handle) = previous_layer_handle {
+            // Found a layer: need to check the layers after to skip layers in different namespaces
+            // (Ie, if you switch to a new namespace and start creating layers, the new list 'attaches' to the current layer as a set of 'sublayers')
+            let Some(layer_idx) = self.ordered_layers.iter().position(|handle| handle == &previous_layer_handle) else { return Some(previous_layer_handle); };
+
+            // Try to find a following layer handle in the same namespace
+            for next_idx in (layer_idx+1)..(self.ordered_layers.len()) {
+                let next_handle         = self.ordered_layers[next_idx];
+                let Some(next_layer)    = self.layers.get(next_handle.0) else { continue; };
+
+                if next_layer.namespace == namespace {
+                    // Place before this layer
+                    return Some(self.ordered_layers[next_idx-1]);
+                }
+            }
+
+            // No following layer: return the existing layer
+            Some(previous_layer_handle)
+        } else {
+            // Couldn't find any layer before this one
+            if layer_id == canvas::LayerId(0) && namespace == canvas::NamespaceId::default().local_id() {
+                // Layer 0 always goes at the start
+                None
+            } else {
+                // Namespace not encountered before: layer goes after the current layer
+                Some(self.current_layer)
+            }
+        }
+    }
+
+    ///
     /// Creates a new blank layer and returns the layer ID that it will have
     ///
     pub (crate) fn create_new_layer(&mut self, namespace: usize, layer_id: canvas::LayerId) {
@@ -97,8 +165,9 @@ where
         }
 
         // Create a layer and a handle
-        let new_layer           = Layer::default();
+        let mut new_layer       = Layer::default();
         let new_layer_handle    = self.next_layer_handle;
+        new_layer.namespace     = namespace;
 
         self.layers.insert(new_layer_handle.0, new_layer);
 
@@ -107,14 +176,7 @@ where
 
         // The new layer has to appear after whichever layer is 'before' it (has a lower layer ID and the same namespace)
         // If there's no other layers in the namespace, then the layer is ordered last
-        let mut previous_layer_handle   = None;
-        let mut closest_layer_id        = 0;
-        for ((test_namespace, test_layer_id), layer_handle) in self.handle_for_layer.iter() {
-            if *test_namespace == namespace && test_layer_id.0 <= layer_id.0 && test_layer_id.0 >= closest_layer_id {
-                previous_layer_handle   = Some(*layer_handle);
-                closest_layer_id        = test_layer_id.0;
-            }
-        }
+        let previous_layer_handle = self.layer_before(namespace, layer_id);
 
         // Add to the handle map
         self.handle_for_layer.insert((namespace, layer_id), new_layer_handle);
@@ -240,6 +302,7 @@ where
 
             // Create a copy of the layer
             Layer {
+                namespace:          layer.namespace,
                 alpha:              layer.alpha,
                 last_transform:     layer.last_transform,
                 blend_mode:         layer.blend_mode,
@@ -253,7 +316,7 @@ where
                 transformed_edges:  None,
             }
         } else {
-            // Just use an empty default layer if this layer isn't created yet
+            // Just use an empty default layer if this layer isn't created yet (namespace not set properly)
             Layer::default()
         }
     }
