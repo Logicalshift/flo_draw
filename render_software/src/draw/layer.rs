@@ -17,6 +17,9 @@ pub struct LayerHandle(pub usize);
 /// Data associated with a drawing layer
 ///
 pub struct Layer {
+    /// The ID of this layer
+    pub (super) id: Option<canvas::LayerId>,
+
     /// The local ID for the namespace that this layer is in
     pub (super) namespace: usize,
 
@@ -54,10 +57,35 @@ pub struct Layer {
     pub (super) transformed_edges: Option<EdgePlan<Arc<dyn EdgeDescriptor>>>,
 }
 
-impl Default for Layer {
-    fn default() -> Self {
+impl Layer {
+    ///
+    /// Creates a new layer
+    ///
+    pub fn new(namespace: usize, layer_id: canvas::LayerId) -> Self {
         Layer {
-            namespace:          canvas::NamespaceId::default().local_id(),
+            id:                 Some(layer_id),
+            namespace:          namespace,
+            alpha:              1.0,
+            last_transform:     canvas::Transform2D::identity(),
+            blend_mode:         AlphaOperation::SourceOver,
+            edges:              EdgePlan::new(),
+            stored_edges:       vec![],
+            used_data:          vec![],
+            stored_data:        vec![],
+            z_index:            0,
+            edit_count:         0,
+            layer_transform:    canvas::Transform2D::identity(),
+            transformed_edges:  None,
+        }
+    }
+
+    ///
+    /// Creates a new sprite layer
+    ///
+    pub fn new_sprite(namespace: usize) -> Self {
+        Layer {
+            id:                 None,
+            namespace:          namespace,
             alpha:              1.0,
             last_transform:     canvas::Transform2D::identity(),
             blend_mode:         AlphaOperation::SourceOver,
@@ -165,7 +193,7 @@ where
         }
 
         // Create a layer and a handle
-        let mut new_layer       = Layer::default();
+        let mut new_layer       = Layer::new(namespace, layer_id);
         let new_layer_handle    = self.next_layer_handle;
         new_layer.namespace     = namespace;
 
@@ -289,7 +317,7 @@ where
     ///
     /// Creates a clone of a layer (retaining any resources that it's using)
     ///
-    pub (crate) fn clone_layer(&mut self, handle: LayerHandle) -> Layer {
+    pub (crate) fn clone_layer(&mut self, handle: LayerHandle, new_namespace: usize, new_id: Option<canvas::LayerId>) -> Layer {
         if let Some(layer) = self.layers.get(handle.0) {
             // Retain the program data for this layer
             for data_id in layer.used_data.iter() {
@@ -302,7 +330,8 @@ where
 
             // Create a copy of the layer
             Layer {
-                namespace:          layer.namespace,
+                id:                 new_id,
+                namespace:          new_namespace,
                 alpha:              layer.alpha,
                 last_transform:     layer.last_transform,
                 blend_mode:         layer.blend_mode,
@@ -317,7 +346,11 @@ where
             }
         } else {
             // Just use an empty default layer if this layer isn't created yet (namespace not set properly)
-            Layer::default()
+            if let Some(new_id) = new_id {
+                Layer::new(new_namespace, new_id)
+            } else {
+                Layer::new_sprite(new_namespace)
+            }
         }
     }
 

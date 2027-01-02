@@ -51,7 +51,7 @@ where
             self.current_layer = *sprite_layer;
         } else {
             // Create a new sprite layer (sprites are normal layers that aren't rendered until requested)
-            let new_layer           = Layer::default();
+            let new_layer           = Layer::new_sprite(self.current_state.namespace);
             let new_layer_handle    = self.next_layer_handle;
 
             // Advance the next layer handle
@@ -83,7 +83,7 @@ where
         if let Some(sprite_layer_handle) = self.sprites.get(&(namespace_id, sprite_id)) {
             // Copy the sprite layer
             let sprite_layer_handle = *sprite_layer_handle;
-            let layer_copy          = self.clone_layer(sprite_layer_handle);
+            let layer_copy          = self.clone_layer(sprite_layer_handle, namespace_id, None);
 
             // Replace the current layer with the sprite layer
             self.layers.insert(self.current_layer.0, layer_copy);

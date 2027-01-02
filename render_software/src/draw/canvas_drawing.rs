@@ -44,7 +44,7 @@ where
     /// Maps layer handles to layers
     pub (super) layers:             SparseArray<Layer>,
 
-    /// Maps layer IDs to handles
+    /// Maps namespace + layer IDs to handles
     pub (super) handle_for_layer:   HashMap<(usize, canvas::LayerId), LayerHandle>,
 
     /// The layers to render in order
@@ -53,7 +53,7 @@ where
     /// For layers that have not been altered since they were last used by a sprite rendering command, the ready-to-render version
     pub (super) prepared_layers:    SparseArray<PreparedLayer>,
 
-    /// The layer handles that map from sprite IDs
+    /// The layer handles that map from namespace + sprite IDs
     pub (super) sprites:            HashMap<(usize, canvas::SpriteId), LayerHandle>,
 
     /// The next layer handle to allocate
@@ -84,8 +84,8 @@ where
     ///
     pub fn empty() -> Self {
         // Create an empty initial layer
-        let mut layers = SparseArray::<Layer>::empty();
-        let initial_layer = Layer::default();
+        let mut layers      = SparseArray::<Layer>::empty();
+        let initial_layer   = Layer::new(canvas::NamespaceId::default().local_id(), canvas::LayerId(0));
 
         layers.insert(0, initial_layer);
 
@@ -301,7 +301,7 @@ where
 
         // Create an empty set of layers, containing only layer 0
         let mut layers = SparseArray::<Layer>::empty();
-        let initial_layer = Layer::default();
+        let initial_layer = Layer::new(canvas::NamespaceId::default().local_id(), canvas::LayerId(0));
 
         layers.insert(0, initial_layer);
 
